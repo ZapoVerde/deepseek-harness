@@ -172,3 +172,79 @@ result (cost row, route line, 8 locales) after writing.
 **Note on the display path.** The panel reads `selectedRequestInfo.provider` /
 `.model`, falling back to `requestConfig` — the same source the summary tab
 already uses for its Provider/Model rows, so the two tabs cannot disagree.
+
+---
+
+## `feat/cost-tracking` (part 3) — session spend in the composer usage pill
+
+**Branch:** `feat/cost-tracking`. **Commit:** `681585904a`.
+
+**Problem.** Part 2 shows spend per *request* in the trajectory panel, but
+nothing showed it per *session*. The composer already carries a usage pill —
+`114M tok · Cache hit 99%` — fed by the `tokenUsage` session projection, which
+is the only whole-log token accumulator in the harness. Spend had no equivalent.
+
+**Fix.** Two halves:
+
+- `packages/llm/token-meter/src/projection.ts` and `usage-projection.ts` —
+  `TokenUsageProjection.costUSD?`, carried by `bucketsFrom`, summed by
+  `addReplacing`, compared by `bucketsEqual`, declared in the `.strict()` wire
+  schema, with `stateVersion` 2 → 3.
+- `packages/client/ui-chat/*` — a Cost row in the pill's dialog, a
+  `formatCostUSD` in `token-format.ts`, and `stats.dialog.cost` in all 8
+  locale dictionaries.
+
+Spend rides the existing fold rather than growing a second accumulator: the
+projection already dedupes retried attempts and already feeds the pill, so the
+figure and the token counts it accompanies can never disagree about coverage.
+
+**Two subtleties, both test-pinned.**
+
+*Cost must join the duplicate comparison.* An attempt's price often arrives on
+a later event than its token counts — the streaming usage chunk carries the
+counts, the settled message repeats them with the price attached. Excluded from
+`bucketsEqual`, that second event looks like a duplicate and the price is
+silently dropped. Included in the comparison but *not* in `addReplacing`'s
+replacement arithmetic, it is added twice instead. Both directions are covered
+in `token-usage-projection.spec.ts`.
+
+*The total is clamped at zero.* `addReplacing` subtracts the previous attempt's
+contribution from a total that already contains it; float rounding across
+disagreeing magnitudes can land a hair below zero, and the wire schema is
+`.strict()` with `nonnegative()`, so a rejection would fail the whole projection
+at runtime rather than at review time.
+
+**Absence semantics.** Unchanged from parts 1–2: a session with no priced
+request publishes no `costUSD` at all. The pill drops the row rather than
+showing `$0`, because an unpriced route has no price — which is not the same
+claim as costing nothing. A partly priced session reports the part it could
+price. `stateVersion` is bumped for exactly this reason: a persisted row from
+the older unit has no such field, and a version mismatch forces a full refold,
+whereas serving the stale row would publish a total that silently lacks spend.
+
+**Verification.**
+
+- `packages/llm/token-meter`: 143 passed. The six new cost cases fail 5-of-6 on
+  a stashed clean base, so they test the change rather than restating it.
+- `packages/client/ui-chat`: 1016 passed across 61 files, including 3 new
+  cases for the rendered row, the absent-row case, and sub-cent formatting.
+- `tsc`: token-meter 66 errors on both patched and clean base (all pre-existing
+  `TS6305`); ui-chat 0 on both.
+- **End to end in the image**, not by inspection: a live `opencode-go` turn
+  recorded `costUSD: 0.0008644499999999999`, and replaying that session's real
+  journal through the real projection registry published
+  `{"uncachedInputTokens":5747,"outputTokens":4,"costUSD":0.0008644499999999999}`
+  — the exact figure the pill renders as `$0.00086`.
+
+**Activation.** `stacks/dsh/patch-session-cost.sh`, same shape as its siblings:
+edits the compiled meter and chat bundle, anchors asserted unique, self-checks
+the result. Rehearsed against a copy of the published tree before the real
+build; that rehearsal is what caught a mis-nested `<dl>` in the first draft
+(the row landed outside the list and the bundle failed `node --check`).
+
+**Note on the test environment.** 27 ui-chat spec files could not even import
+in this checkout until the workspace packages were linked into `node_modules`
+(26 of 77 were linked; several also lacked a `react` link). Linking raised the
+runnable suite from 525 to 1016 tests. That is a local-environment repair, not
+part of the patch, but it is why earlier runs in this session reported far fewer
+tests than the suite actually contains.
