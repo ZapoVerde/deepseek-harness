@@ -16,7 +16,8 @@ Remotes:
 
 ## Integration
 
-Current integration branch: _none yet_ (first patch in progress).
+Current integration branch: _none yet_ (patches live on `feat/cost-tracking`, in
+two commits that are only meaningful together).
 
 Current upstream base: `dsh-v0.2.2-rc.5` (`9c2670d3bc`), matching the image the
 `dsh` stack runs (`dsh-agent:0.2.2-rc.5`).
@@ -107,3 +108,67 @@ this adapter.
 **Re-verify on upgrade.** Confirm `calculateCost` is still called on the
 completions path and still populates `usage.cost.total`; if pi-ai renames or
 moves it, `mapUsage` will silently stop reporting cost rather than fail.
+
+---
+
+## `feat/cost-tracking` (part 2) — show provider and cost in the trajectory panel
+
+**Branch:** `feat/cost-tracking`, based on `dsh-v0.2.2-rc.5` (`9c2670d3bc`).
+**Commits:** `bf4c3eb423` (UI), `b22c426609` (ledger).
+
+Carried on the same branch as part 1 rather than split into its own. The two
+halves are only useful together — one carries the number, the other renders it —
+and the second cannot be reviewed against a base that lacks the first.
+
+**Problem.** Part 1 makes the host carry `costUSD`, but nothing displays it. The
+trajectory panel's `Usage` tab lists token counts only, so spend is invisible
+where a user actually inspects a request — and a cost figure shown without its
+route is ambiguous, since the same token count prices differently per provider.
+
+**Fix.** Four files, additive only:
+
+- `TrajectoryTable.tsx` — `TrajectoryUsage.costUSD?`, a `Cost` row in
+  `UsageRows`, a `formatCostUSD` helper, and a route line in
+  `RequestUsagePanel` ("Provider · opencode-go / deepseek-v4.1-flash") so the
+  figure can never be read without knowing what it prices.
+- `TrajectoryView.tsx` — `requestUsage` passes `costUSD` through; `addUsage`
+  sums it, treating absence as "unpriced" rather than zero.
+- `locales.ts` — `usage.cost` and `usage.provider` in all 8 dictionaries.
+- `TrajectoryTable.module.css` — `.usageRoute`.
+
+**Cost formatting, and the bug the tests caught.** The first implementation used
+a fixed four decimals under a cent. Exercising it against a real sampled value
+(`$0.00002838`, an OpenCode Go flash turn) rendered `$0.0000` — indistinguishable
+from free, which is the exact failure mode the zero-guard in part 1 exists to
+prevent. The formatter now keeps two significant digits below a cent and settles
+at cents above it, so `$0.000028`, `$0.0012`, `$0.08` and `$12.35` all read
+correctly. Exact zero still renders a bare `$0`. This was found by the harness
+described below, not by review; the source fix and the compiled patch were both
+corrected.
+
+**Absence semantics.** A route with no published rate has no `costUSD`, so it
+contributes nothing to a sum and renders no Cost row at all — not `$0.00`. A
+partly priced range reports the part it could price. This matches part 1's
+contract, and is why `addUsage` guards on `undefined` on both sides rather than
+defaulting to zero.
+
+**Verification.** `packages/client/ui-trajectory` suite: 135 passed, identical to
+the clean base. Pre-commit hooks pass. The compiled patch is additionally
+exercised by a harness that slices `formatCostUSD`, `requestUsage`, `addUsage`,
+`UsageRows` and `RequestUsagePanel` out of the patched bundle and runs them
+against JSX stubs — 19 checks covering the formatting range, pass-through,
+summing with unpriced calls, the rendered Cost row, the route line, and that all
+8 locales carry both labels.
+
+**Activation.** Same shape as part 1: the stack runs the published package, so
+`stacks/dsh/patch-trajectory-cost.sh` applies the equivalent edits to the
+minified client bundle `lib/client.js` and the shipped `locale/*.json` at image
+build time. The client bundle is minified but keeps its named function
+declarations, so every anchor is a readable declaration rather than a byte
+offset, and each anchor is asserted to match exactly once — a reshaped bundle
+fails the build instead of taking a partial edit. The script self-checks the
+result (cost row, route line, 8 locales) after writing.
+
+**Note on the display path.** The panel reads `selectedRequestInfo.provider` /
+`.model`, falling back to `requestConfig` — the same source the summary tab
+already uses for its Provider/Model rows, so the two tabs cannot disagree.

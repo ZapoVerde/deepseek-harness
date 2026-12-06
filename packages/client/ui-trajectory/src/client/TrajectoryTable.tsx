@@ -304,16 +304,22 @@ function defaultToolRequestWidth(splitWidth: number): number {
 /**
  * Render a USD cost.
  *
- * Four decimals rather than two: a single step on a flash-tier model costs a
- * fraction of a cent, and rounding those to "$0.00" would read as free. Values
- * under a hundredth keep enough digits to stay distinguishable, and larger ones
- * settle at two.
+ * A single step on a flash-tier model costs a fraction of a cent — the sampled
+ * OpenCode Go call in the tracker came to $0.00002838. Fixed decimal places
+ * cannot serve both ends of that range: four decimals are too coarse for a
+ * sub-cent call (it rounds to "$0.0000", which reads as free) and two are far
+ * too coarse for the total. So sub-cent values keep two significant digits and
+ * everything larger settles at cents. Exact zero stays a bare "$0", because it
+ * genuinely means unpriced-and-zero rather than merely small.
  */
 function formatCostUSD(cost: number): string {
   if (!Number.isFinite(cost)) return '—'
   if (cost === 0) return '$0'
-  if (cost < 0.01) return `${cost.toFixed(4)}`
-  return `${cost.toFixed(2)}`
+  if (cost < 0.01) {
+    const decimals = Math.min(8, Math.max(4, 2 - Math.floor(Math.log10(cost)) - 1))
+    return `$${cost.toFixed(decimals)}`
+  }
+  return `$${cost.toFixed(2)}`
 }
 
 function formatDurationMs(milliseconds: number, t: TrajectoryTranslate): string {
