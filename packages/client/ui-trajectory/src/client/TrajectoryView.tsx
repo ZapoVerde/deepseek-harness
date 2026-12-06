@@ -93,6 +93,7 @@ interface UsageLike {
   cacheWriteTokens?: number
   outputTokens?: number
   reasoningTokens?: number
+  costUSD?: number
 }
 
 function requestUsage(value: unknown): TrajectoryUsage | undefined {
@@ -104,6 +105,7 @@ function requestUsage(value: unknown): TrajectoryUsage | undefined {
     ...(usage.cacheWriteTokens === undefined ? {} : { cacheWrite: usage.cacheWriteTokens }),
     ...(usage.outputTokens === undefined ? {} : { output: usage.outputTokens }),
     ...(usage.reasoningTokens === undefined ? {} : { reasoning: usage.reasoningTokens }),
+    ...(usage.costUSD === undefined ? {} : { costUSD: usage.costUSD }),
   }
 }
 
@@ -128,6 +130,12 @@ function addUsage(
     ...(total?.reasoning === undefined && usage.reasoning === undefined
       ? {}
       : { reasoning: (total?.reasoning ?? 0) + (usage.reasoning ?? 0) }),
+    // Spend sums only what was actually priced. A route with no published rate
+    // contributes nothing to the total rather than a zero, so a partly priced
+    // session reports the part it can and the caller can see the difference.
+    ...(total?.costUSD === undefined && usage.costUSD === undefined
+      ? {}
+      : { costUSD: (total?.costUSD ?? 0) + (usage.costUSD ?? 0) }),
   }
 }
 
