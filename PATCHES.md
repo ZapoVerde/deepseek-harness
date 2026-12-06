@@ -81,12 +81,28 @@ rather than of the token stream the adapter sees.
 - Both new `mapUsage` cases pass.
 - Pre-commit hooks (lint, whitespace, vendor manifest guard) pass.
 
-**Activation.** The running container uses the published image, not this
-checkout. Enabling the patch end to end needs the published package tree
-(`/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-llm-pi-ai`)
-patched in the image, or a rebuild from this branch. Neither is done yet; the
-tracker currently derives cost from its own rate card, which is the behaviour
-this patch would let it stop doing.
+**Activation.** The stack runs the published package, not this checkout (the
+checkout has no installed dependencies, no pnpm, and sits at a different
+release). So the patch is carried into the image by
+`stacks/dsh/patch-cost-tracking.sh`, which applies the equivalent edit to the
+compiled adapter and refuses to run against a dsh version it was not written
+for. `stacks/dsh/Dockerfile` invokes it after `npm i -g`; the resulting image is
+tagged `dsh-agent:0.2.2-rc.5-patched`.
+
+Verified in that image, not just by inspection: a live headless turn on
+`opencode-go/deepseek-v4.1-flash` wrote
+`{"inputTokens":5514,"outputTokens":5,"totalTokens":5775,"cacheReadTokens":256,"costUSD":0.00083}`
+to the session journal. Before the patch the same event carried no `costUSD`.
+
+**Limitation found while verifying — catalog coverage, not a defect.** Only
+routes pi-ai ships a catalog entry for can be priced. `opendesign` is *not* a
+pi-ai provider (`getBuiltinModels('opendesign')` returns zero models), so a call
+routed there reports no cost at all, and `workbuddy` likewise. Patching
+`mapUsage` cannot fix that: there is no rate to multiply. Consumers must keep a
+derivation fallback for those routes, which is what `dsh-usage`'s rate card is
+for. If catalog coverage is ever wanted for them, the change belongs in the
+route's model declaration (a per-model `cost` on the configured entry), not in
+this adapter.
 
 **Re-verify on upgrade.** Confirm `calculateCost` is still called on the
 completions path and still populates `usage.cost.total`; if pi-ai renames or
