@@ -1,0 +1,93 @@
+# DeepSeek Harness Patch Changelog
+
+Authoritative ledger of local source patches carried on top of upstream
+[deepseek-harness](https://github.com/deepseek-ai/deepseek-harness).
+
+Each active patch lives on its own persistent branch based directly on the
+upstream commit/tag it modifies. The integration branch cherry-picks those
+independent patch branches. This mirrors the shape used by `opencode2/PATCHES.md`.
+
+Remotes:
+
+- `origin`: `https://github.com/deepseek-ai/deepseek-harness.git` — upstream.
+  Not a fork: these branches are local only. Pushing requires a fork remote.
+
+---
+
+## Integration
+
+Current integration branch: _none yet_ (first patch in progress).
+
+Current upstream base: `dsh-v0.2.2-rc.5` (`9c2670d3bc`), matching the image the
+`dsh` stack runs (`dsh-agent:0.2.2-rc.5`).
+
+---
+
+## `feat/cost-tracking` — carry provider cost on `TokenUsage`
+
+**Branch:** `feat/cost-tracking`, based on `dsh-v0.2.2-rc.5` (`9c2670d3bc`).
+**Commit:** `2619f521cb`.
+
+**Problem.** The harness records no spend. `packages/llm/llm/src/types.ts`'s
+`TokenUsage` has no cost member, and the pi-ai adapter's `mapUsage` copies only
+token counts. Upstream states the position in `packages/llm/llm-pi-ai/src/catalog.ts`:
+_"The harness never reads pi-ai's cost metadata — `replay.ts` zeroes it and no
+consumer reports spend — so this is the absence of a fact, not a configurable
+rate."_ Any downstream tracker therefore has to re-derive every dollar from a
+hand-maintained rate table, and that table rots silently.
+
+**Finding.** That comment is out of date in one important respect: pi-ai *does*
+price every call. `dist/models.js:calculateCost` computes
+`input/output/cacheRead/cacheWrite/total` from the installed catalog's per-model
+`cost` rates, and `dist/api/openai-completions.js:1153` calls it on the terminal
+usage record for the wire protocol these routes use. The catalog carries real
+rates — `deepseek-v4.1-flash` at `{input:0.15, output:0.6, cacheRead:0.003}`,
+`glm-5.3` at `{input:1.4, output:4.4}`, `kimi-k3` at `{input:3, output:15}`. So
+the price is already computed and merely discarded at the adapter boundary.
+
+**Fix.** Two files, additive only:
+
+- `packages/llm/llm/src/types.ts` — `TokenUsage.costUSD?: number`, optional, with
+  the absence semantics documented: absent means "no published price for this
+  route", which is a different statement from `0`.
+- `packages/llm/llm-pi-ai/src/stream.ts` — `mapUsage` copies
+  `usage.cost.total` into `costUSD` when it is non-zero.
+
+The zero guard is deliberate, not defensive. pi-ai initialises `cost` to
+all-zero and only fills it for a route whose model carries catalog rates, so a
+zero total is ambiguous between "free" and "unpriced". Reporting absence keeps
+that ambiguity out of any spend total; a consumer must count such a call as
+unpriced rather than folding it in as `$0.00`. The two new tests pin both
+directions.
+
+No existing consumer changes behaviour: the field is optional and absent exactly
+wherever it was absent before. Nothing reads it yet.
+
+**Deliberately not done.** No pricing configuration, no override surface, no
+per-route multipliers. Cost is reported from the catalog or not at all, so the
+number is always traceable to a published rate. Peak/off-peak pricing stays a
+consumer concern, because DeepSeek's windows are a property of the *account*
+rather than of the token stream the adapter sees.
+
+**Verification.**
+
+- `tsc --noEmit -p packages/llm/llm` reports 33 errors on the patched tree and
+  33 on a stashed clean base (`git stash`), i.e. the patch adds none. All are
+  pre-existing `TS6305` project-reference errors from an unbuilt dependency
+  graph in this checkout, not code faults.
+- `vitest run packages/llm/llm-pi-ai/tests/convert.spec.ts`: 89 passed, 3
+  failed. The same 3 fail on the clean base (87 passed, 3 failed) — they are the
+  `toStreamChunks` signed-thinking cases, unrelated to this change.
+- Both new `mapUsage` cases pass.
+- Pre-commit hooks (lint, whitespace, vendor manifest guard) pass.
+
+**Activation.** The running container uses the published image, not this
+checkout. Enabling the patch end to end needs the published package tree
+(`/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-llm-pi-ai`)
+patched in the image, or a rebuild from this branch. Neither is done yet; the
+tracker currently derives cost from its own rate card, which is the behaviour
+this patch would let it stop doing.
+
+**Re-verify on upgrade.** Confirm `calculateCost` is still called on the
+completions path and still populates `usage.cost.total`; if pi-ai renames or
+moves it, `mapUsage` will silently stop reporting cost rather than fail.
