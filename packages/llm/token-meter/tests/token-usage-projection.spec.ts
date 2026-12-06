@@ -549,3 +549,79 @@ describe('contextPressure session projection', () => {
     expect(pressure(ctx, session).projectedTokens).toBe(0)
   })
 })
+
+describe('tokenUsage session projection — cost', () => {
+  it('reports absent rather than zero when nothing was priced', async () => {
+    const { ctx, session } = await harness()
+    startStep(session, 1, 1)
+    finalUsage(session, { inputTokens: 10, outputTokens: 4 }, 1, 1)
+    // The distinction matters: an unpriced route has no price, which is not
+    // the same claim as costing nothing. A consumer summing spend must be able
+    // to tell those apart.
+    expect('costUSD' in projected(ctx, session)).toBe(false)
+  })
+
+  it('accumulates spend across priced attempts', async () => {
+    const { ctx, session } = await harness()
+    startStep(session, 1, 1)
+    finalUsage(session, { inputTokens: 10, outputTokens: 4, costUSD: 0.25 }, 1, 1)
+    startStep(session, 1, 2)
+    finalUsage(session, { inputTokens: 20, outputTokens: 8, costUSD: 0.5 }, 1, 2)
+    expect(projected(ctx, session).costUSD).toBe(0.75)
+  })
+
+  it('keeps the total when a later attempt on the same step is unpriced', async () => {
+    const { ctx, session } = await harness()
+    startStep(session, 1, 1)
+    finalUsage(session, { inputTokens: 10, outputTokens: 4, costUSD: 0.25 }, 1, 1)
+    startStep(session, 1, 2)
+    finalUsage(session, { inputTokens: 20, outputTokens: 8 }, 1, 2)
+    // A partly priced session reports the part it could price.
+    expect(projected(ctx, session).costUSD).toBe(0.25)
+  })
+
+  it('adopts a price that arrives after the token counts', async () => {
+    const { ctx, session } = await harness()
+    startStep(session, 1, 1)
+    // The streaming chunk carries counts only...
+    usageChunk(session, { inputTokens: 10, outputTokens: 4 }, 1, 1)
+    expect('costUSD' in projected(ctx, session)).toBe(false)
+    // ...and the settled message repeats them with the price attached. This must
+    // replace rather than double-count, and must not be mistaken for a duplicate.
+    finalUsage(session, { inputTokens: 10, outputTokens: 4, costUSD: 0.25 }, 1, 1)
+    expect(projected(ctx, session)).toEqual({
+      uncachedInputTokens: 10,
+      outputTokens: 4,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      costUSD: 0.25,
+    })
+  })
+
+  it('does not charge a retried attempt twice', async () => {
+    const { ctx, session } = await harness()
+    startStep(session, 1, 1)
+    finalUsage(session, { inputTokens: 10, outputTokens: 4, costUSD: 0.25 }, 1, 1)
+    session.append('llm/retry-started', {
+      retryId: RetryId('token-meter-cost-retry'),
+      turn: 1,
+      step: 1,
+      retry: 1,
+    })
+    finalUsage(session, { inputTokens: 12, outputTokens: 5, costUSD: 0.3 }, 1, 1)
+    // The replacement slot was closed, so both attempts are real spend.
+    expect(projected(ctx, session).costUSD).toBe(0.55)
+  })
+
+  it('never publishes a negative total', async () => {
+    const { ctx, session } = await harness()
+    startStep(session, 1, 1)
+    finalUsage(session, { inputTokens: 10, outputTokens: 4, costUSD: 0.0000001 }, 1, 1)
+    // A re-sample on the same step that prices the attempt lower must not drive
+    // the running total below zero through float subtraction.
+    finalUsage(session, { inputTokens: 10, outputTokens: 4, costUSD: 0 }, 1, 1)
+    const value = projected(ctx, session).costUSD
+    expect(value).toBeDefined()
+    expect(value!).toBeGreaterThanOrEqual(0)
+  })
+})

@@ -17,6 +17,21 @@ export interface TokenUsageProjection {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  /**
+   * Spend accumulated over the requests the provider priced, in USD.
+   *
+   * Absent means no request in this session carried a published rate — a
+   * different statement from a zero total, and the same contract `TokenUsage`
+   * uses at the adapter boundary. Routes pi-ai has no catalog entry for (an
+   * OpenAI-compatible route declared only in the profile, say) report no cost
+   * at all rather than a nominal zero, so a session that mixes priced and
+   * unpriced routes reports the part it could price.
+   *
+   * Only a provider-reported figure lands here. Anything derived from a local
+   * rate card would be a guess dressed as a measurement, which is why the fold
+   * reads `usage.costUSD` and never computes one.
+   */
+  costUSD?: number
 }
 
 /**

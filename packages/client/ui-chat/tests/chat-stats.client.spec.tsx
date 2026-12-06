@@ -538,6 +538,52 @@ describe('composer stats pills', () => {
     expect(view.getByRole('dialog').textContent).toContain('Cache write100 tok')
   })
 
+  it('shows session spend when the projection carries a priced total', () => {
+    const { source } = makeSource({ nodes: [assistant(1, 1)] })
+    const view = render(<StatsPills {...props(source, {
+      tokenUsage: {
+        uncachedInputTokens: 10,
+        outputTokens: 7,
+        cacheReadTokens: 90,
+        cacheWriteTokens: 0,
+        costUSD: 0.4213,
+      },
+    })} />)
+    fireEvent.click(view.getAllByRole('button')[0]!)
+    // Cents are enough once the figure is above a cent.
+    expect(view.getByRole('dialog').textContent).toContain('Cost$0.42')
+  })
+
+  it('omits the cost row entirely when nothing was priced', () => {
+    const { source } = makeSource({ nodes: [assistant(1, 1)] })
+    const view = render(<StatsPills {...props(source)} />)
+    fireEvent.click(view.getAllByRole('button')[0]!)
+    // An unpriced route has no price; that is not the same claim as costing
+    // nothing, so the row is absent rather than reading $0.
+    expect(view.getByRole('dialog').textContent).not.toContain('Cost')
+  })
+
+  it('keeps a sub-cent spend distinguishable from free', () => {
+    const { source } = makeSource({ nodes: [assistant(1, 1)] })
+    const view = render(<StatsPills {...props(source, {
+      tokenUsage: {
+        uncachedInputTokens: 10,
+        outputTokens: 7,
+        cacheReadTokens: 90,
+        cacheWriteTokens: 0,
+        costUSD: 0.00002838,
+      },
+    })} />)
+    fireEvent.click(view.getAllByRole('button')[0]!)
+    const text = view.getByRole('dialog').textContent ?? ''
+    expect(text).toContain('Cost$0.000028')
+    // The whole point of the adaptive formatter: this must not read as free.
+    // Asserting "not contains Cost$0" would be wrong -- that substring is a
+    // prefix of the correct rendering. Compare the exact segment instead.
+    expect(text).not.toContain('Cost$0Cache')
+    expect(text).not.toMatch(/Cost\$0(?!\.)/)
+  })
+
   it('renders ZERO times during streaming chunk frames (RFC hard acceptance)', () => {
     const { set, source } = makeSource({ nodes: [assistant(1, 1)] })
     let renders = 0
