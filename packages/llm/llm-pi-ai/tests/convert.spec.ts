@@ -1012,6 +1012,19 @@ describe('mapStopReason / mapUsage', () => {
     })
     expect(mapUsage(usage(10, 5))).toEqual({ inputTokens: 10, outputTokens: 5, totalTokens: 15 })
   })
+
+  it('carries a priced cost through as costUSD', () => {
+    const priced = usage(10, 5)
+    priced.cost = { input: 0.001, output: 0.002, cacheRead: 0, cacheWrite: 0, total: 0.003 }
+    expect(mapUsage(priced)).toMatchObject({ costUSD: 0.003 })
+  })
+
+  it('reports no costUSD when pi-ai priced the call at zero, rather than asserting free', () => {
+    // pi-ai leaves cost at all-zero for a route with no catalog rates, so a zero
+    // total cannot be distinguished from "unpriced". Omission keeps that
+    // ambiguity out of a spend total; a consumer must count it as unpriced.
+    expect(mapUsage(usage(10, 5))).not.toHaveProperty('costUSD')
+  })
 })
 
 describe('toStreamChunks edge branches', () => {

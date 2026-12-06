@@ -193,6 +193,18 @@ export interface TokenUsage {
   cacheReadTokens?: number
   cacheWriteTokens?: number
   reasoningTokens?: number
+  /**
+   * Provider cost of this call in USD, when the route's catalog carries rates.
+   *
+   * Reported, never inferred here: an adapter fills it only from a rate the
+   * provider or its catalog publishes, so a route with no rates leaves it
+   * absent rather than asserting zero. Absent is a distinct statement from
+   * `0` — "this route has no published price" versus "this call was free".
+   *
+   * Consumers that sum spend must treat absence as unpriced and keep it out of
+   * a total rather than folding it in as zero.
+   */
+  costUSD?: number
 }
 
 /**
