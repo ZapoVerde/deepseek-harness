@@ -10,7 +10,9 @@ independent patch branches. This mirrors the shape used by `opencode2/PATCHES.md
 Remotes:
 
 - `origin`: `https://github.com/deepseek-ai/deepseek-harness.git` — upstream.
-  Not a fork: these branches are local only. Pushing requires a fork remote.
+- `fork`: `https://github.com/ZapoVerde/deepseek-harness.git` — pushed copy.
+  Its `master` mirrors `origin/master` and carries no patches; patch work lives
+  only on the patch branches and the integration branch below.
 
 ---
 
@@ -28,6 +30,11 @@ the integration branch is rebased onto the new tag. Merging both branches onto
 `dsh-v0.3.0-rc.2` was conflict-free for every code file. The one textual
 conflict was this ledger, because each branch had added its own copy; the
 resolution keeps the cost entries and appends the mobile-Enter entry below.
+
+The integration branch is a disposable assembly point: use it to verify a
+rebased patch set, then delete it. Do not merge it into `master`; keep `master`
+a clean upstream mirror so the next update is a fast-forward of `origin/master`
+followed by re-picking the patch branches.
 
 Current upstream base: `dsh-v0.3.0-rc.2` (`3c8592f541`). The `dsh` stack image
 is still `dsh-agent:0.2.2-rc.5-patched` until the Dockerfile and compiled-tree
