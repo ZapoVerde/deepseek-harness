@@ -111,6 +111,47 @@ describe('keymap keydown routing', () => {
     expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe('unsent draft')
   })
 
+  /**
+   * A touch device has no Shift, so a bare Enter must reach the editor's native
+   * line break instead of sending. The accelerated chord and any fine-pointer
+   * device keep sending, which the existing Enter cases above already pin.
+   */
+  it('leaves a bare Enter to the native line break on a coarse pointer', async () => {
+    // Only the query the keymap reads is answered; the rest of MediaQueryList
+    // is never touched (jsdom's own matchMedia is not implemented).
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' }) as MediaQueryList))
+    const editor = createEditor({ namespace: 'coarse-enter', onError: (error) => { throw error } })
+    const root = document.createElement('div')
+    root.contentEditable = 'true'
+    document.body.appendChild(root)
+    onTestFinished(() => { vi.unstubAllGlobals(); editor.setRootElement(null); root.remove() })
+    editor.setRootElement(root)
+    onTestFinished(registerPlainText(editor))
+    const submit = vi.fn()
+    onTestFinished(registerComposerKeymap(editor, {
+      arbitrate: () => 'pass', space: () => false, dismissPopup: () => {}, canSubmit: () => true,
+      submit, intakeFiles: () => {}, pasteText: () => {},
+    }))
+    editor.update(() => {
+      const paragraph = $createParagraphNode().append($createTextNode('two'))
+      $getRoot().append(paragraph)
+      paragraph.selectEnd()
+    }, { discrete: true })
+
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    root.dispatchEvent(event)
+    await Promise.resolve()
+
+    expect(submit).not.toHaveBeenCalled()
+    // The composer keymap passed the gesture down, so the editor's own
+    // plain-text handler broke the line instead of a send.
+    expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe('two\n')
+
+    // The accelerated chord is the touch device's only send gesture.
+    fireEvent.keyDown(root, { key: 'Enter', metaKey: true })
+    expect(submit).toHaveBeenCalledWith(true)
+  })
+
   it('routes Tab through arbitration and passes when unconsumed', () => {
     const editor = createEditor({ namespace: 'keymap-routing', onError: (e) => { throw e } })
     const root = document.createElement('div')

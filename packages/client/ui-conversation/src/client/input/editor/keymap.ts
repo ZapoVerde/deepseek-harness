@@ -7,6 +7,12 @@
  * defaults (Shift+Enter's line break, ordinary spaces, text paste the bar
  * routes itself).
  *
+ * Coarse-pointer Enter: a touch keyboard has no Shift, so on such a device a
+ * bare Enter also falls through to the line break and the Send button keeps
+ * the submit gesture (the accelerated chord still sends). Fine-pointer
+ * devices, and a hardware keyboard attached to a touch device that reports a
+ * fine primary pointer, keep Enter-to-send.
+ *
  * IME guard: a composition-closing Enter/Space must not submit or adjudicate.
  * KeyboardEvent.isComposing covers most engines; Safari delivers the closing
  * keydown AFTER compositionend, so a root-element composition watch holds the
@@ -61,6 +67,15 @@ function isComposingEvent(event: KeyboardEvent, recentlyComposing: () => boolean
 
 function isApplePlatform(): boolean {
   return typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform)
+}
+
+/**
+ * Whether the primary pointer is coarse, i.e. this is a touch device whose
+ * on-screen keyboard has no Shift. Read per keystroke rather than cached: a
+ * WebView can switch pointer capabilities when an external keyboard pairs.
+ */
+function isCoarsePointer(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 }
 
 /** Whether the browser caret touches one side of an atomic quote element. */
@@ -333,6 +348,11 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
         event?.preventDefault()
         return true
       }
+      // A touch keyboard offers no Shift, so on a coarse-pointer device a bare
+      // Enter is the only gesture that can start a new line. Leave it to the
+      // editor's native line break and let the Send button submit; the
+      // accelerated chord still sends, and so does every fine-pointer Enter.
+      if (event !== null && !event.ctrlKey && !event.metaKey && isCoarsePointer()) return false
       event?.preventDefault()
       if (event?.repeat === true) return true // held-down Enter must not machine-gun sends
       if (!handlers.canSubmit()) return true
