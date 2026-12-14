@@ -33,6 +33,32 @@ Current upstream base: `dsh-v0.3.0-rc.2` (`3c8592f541`). The `dsh` stack image
 is still `dsh-agent:0.2.2-rc.5-patched` until the Dockerfile and compiled-tree
 patch scripts are bumped and rebuilt.
 
+### Rebase notes (0.2.2-rc.5 → 0.3.0-rc.2)
+
+The merge was small in conflict terms but not purely mechanical:
+
+- **Textual:** `PATCHES.md` was add/add, because each source branch had created
+  its own copy. Resolved by keeping the cost entries and appending the
+  mobile-Enter entry.
+- **`RetryId` became type-only.** The token-meter cost test called
+  `RetryId('…')`; upstream now imports it as a type and brands values with
+  `brandString<RetryId>(…)`. The test follows the new idiom.
+- **`exactOptionalPropertyTypes` and the Zod wire schema.** `z.optional()`
+  infers `costUSD?: number | undefined`, which no longer satisfies the
+  interface's `costUSD?: number`. The schema is now annotated
+  `z.ZodType<TokenUsageProjection>` and its transform strips an explicit
+  `undefined`, preserving the absence contract at the decoded value.
+
+Verification on the integration tree:
+
+- `keymap-routing`, `token-usage-projection`, `chat-stats` and `table` specs:
+  287 passed.
+- `convert.spec.ts`: 6 failures, all reproduced identically on a clean
+  `dsh-v0.3.0-rc.2` checkout (signed-thinking and HTTP-failure mapping cases),
+  so none come from these patches.
+- `tsc --noEmit` for `ui-chat`, `ui-trajectory` and `ui-conversation`: 0 errors.
+  `token-meter`: only the three pre-existing `TS6305` project-reference errors.
+
 ---
 
 ## `feat/cost-tracking` — carry provider cost on `TokenUsage`

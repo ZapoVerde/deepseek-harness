@@ -71,13 +71,22 @@ const addReplacing = (
     : { costUSD: Math.max(0, (totals.costUSD ?? 0) - (previous?.costUSD ?? 0) + (next.costUSD ?? 0)) },
 })
 
-const projectionSchema = z.object({
+const projectionSchema: z.ZodType<TokenUsageProjection> = z.object({
   uncachedInputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   cacheReadTokens: z.number().int().nonnegative(),
   cacheWriteTokens: z.number().int().nonnegative(),
   costUSD: z.number().finite().nonnegative().optional(),
-}).strict()
+}).strict().transform(({ uncachedInputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUSD }) => ({
+  uncachedInputTokens,
+  outputTokens,
+  cacheReadTokens,
+  cacheWriteTokens,
+  // Strip an explicit `undefined` so the decoded value keeps the interface's
+  // absence contract (`exactOptionalPropertyTypes`): an unpriced sample has no
+  // `costUSD` member, rather than one whose value is `undefined`.
+  ...costUSD === undefined ? {} : { costUSD },
+}))
 
 /**
  * The token-usage unit's state schema — the one definition of the state
