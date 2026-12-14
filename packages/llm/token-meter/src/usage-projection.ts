@@ -23,14 +23,35 @@ const bucketsFrom = (usage: TokenUsage): TokenUsageProjection => ({
   outputTokens: usage.outputTokens,
   cacheReadTokens: usage.cacheReadTokens ?? 0,
   cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+  ...usage.costUSD === undefined ? {} : { costUSD: usage.costUSD },
 })
 
+/**
+ * Whether two samples describe the same attempt and must not be double-counted.
+ *
+ * Cost joins the comparison because an attempt's price can arrive on a later
+ * event than its token counts: the streaming usage chunk often carries the
+ * counts, while a settled message repeats them alongside a priced total. If
+ * cost were left out, that second event would look like a duplicate and the
+ * price would be dropped; if it were ignored in `addReplacing` instead, it
+ * would be added twice. Comparing it keeps both paths correct.
+ */
 const bucketsEqual = (left: TokenUsageProjection, right: TokenUsageProjection): boolean =>
   left.uncachedInputTokens === right.uncachedInputTokens
   && left.outputTokens === right.outputTokens
   && left.cacheReadTokens === right.cacheReadTokens
   && left.cacheWriteTokens === right.cacheWriteTokens
+  && left.costUSD === right.costUSD
 
+/**
+ * Replace one attempt's contribution to the running totals.
+ *
+ * Cost follows the same replacement rule as the token buckets, and keeps the
+ * absence contract: a total stays absent while neither the total nor the
+ * incoming sample was priced, so an unpriced session never fabricates a zero.
+ * Once anything has been priced the figure becomes a number, because from then
+ * on a missing price genuinely contributes nothing.
+ */
 const addReplacing = (
   totals: TokenUsageProjection,
   previous: TokenUsageProjection | undefined,
@@ -40,6 +61,14 @@ const addReplacing = (
   outputTokens: totals.outputTokens - (previous?.outputTokens ?? 0) + next.outputTokens,
   cacheReadTokens: totals.cacheReadTokens - (previous?.cacheReadTokens ?? 0) + next.cacheReadTokens,
   cacheWriteTokens: totals.cacheWriteTokens - (previous?.cacheWriteTokens ?? 0) + next.cacheWriteTokens,
+  ...totals.costUSD === undefined && next.costUSD === undefined
+    ? {}
+    // Clamped at zero rather than asserted positive: the arithmetic subtracts
+    // the previous attempt's price from a total that already contains it, and
+    // float rounding across disagreeing magnitudes can land a hair below zero.
+    // A schema rejection here would fail the whole projection at runtime, so
+    // the dust is absorbed instead.
+    : { costUSD: Math.max(0, (totals.costUSD ?? 0) - (previous?.costUSD ?? 0) + (next.costUSD ?? 0)) },
 })
 
 const projectionSchema = z.object({
@@ -47,6 +76,7 @@ const projectionSchema = z.object({
   outputTokens: z.number().int().nonnegative(),
   cacheReadTokens: z.number().int().nonnegative(),
   cacheWriteTokens: z.number().int().nonnegative(),
+  costUSD: z.number().finite().nonnegative().optional(),
 }).strict()
 
 /**
@@ -110,7 +140,11 @@ export type ContextPressureState = z.infer<typeof contextPressureStateSchema>
  */
 export const tokenUsageProjectionDefinition = {
   key: 'tokenUsage',
-  stateVersion: 2,
+  // Bumped from 2: the wire view gained `costUSD`, and a persisted row from the
+  // older unit has no such field. A version mismatch forces a full refold, which
+  // is exactly what a widened view needs -- serving a stale row would publish a
+  // session total that silently lacks its spend.
+  stateVersion: 3,
   stateSchema: tokenUsageStateSchema,
   init: () => ({ totals: zeroBuckets(), last: null }),
   apply: (state, event) => {

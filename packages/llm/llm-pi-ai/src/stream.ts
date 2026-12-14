@@ -20,14 +20,23 @@ import { toPiReplayState } from './replay.ts'
  * @param usage - cumulative usage from the terminal pi-ai event.
  * @returns harness counts with pi-ai's exact total; cache fields appear only
  *   when non-zero (pi-ai reports zeros, not absence).
+ *
+ * Cost is carried through only when pi-ai actually priced the call. pi-ai
+ * fills `usage.cost` from the model's catalog rates (`calculateCost`), but it
+ * initialises those fields to zero for every route it cannot price, so a zero
+ * total is ambiguous by construction — it means either "free" or "no rates
+ * published". Reporting absence for a zero total is the honest reading, and it
+ * keeps a zero from entering a spend total as if it were measured.
  */
 export function mapUsage(usage: PiUsage): TokenUsage {
+  const cost = usage.cost
   return {
     inputTokens: usage.input,
     outputTokens: usage.output,
     totalTokens: usage.totalTokens,
     ...usage.cacheRead > 0 ? { cacheReadTokens: usage.cacheRead } : {},
     ...usage.cacheWrite > 0 ? { cacheWriteTokens: usage.cacheWrite } : {},
+    ...cost !== undefined && cost.total > 0 ? { costUSD: cost.total } : {},
   }
 }
 

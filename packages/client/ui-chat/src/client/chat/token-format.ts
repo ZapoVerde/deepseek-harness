@@ -96,3 +96,30 @@ export function formatCacheHitPercent(
   }
   return `99.${'9'.repeat(distinguishingPlaces - 1)}${10 - roundedLoss}`
 }
+
+/**
+ * Render a USD spend figure.
+ *
+ * Deliberately duplicated from `ui-trajectory`'s `formatCostUSD` rather than
+ * hoisted into a shared package: the two client bundles are independent patch
+ * targets at deployment time, and the deployment patch injects this exact text
+ * into both from one constant. Keep the two implementations character-identical.
+ *
+ * A single flash-tier step costs a fraction of a cent, so fixed decimals cannot
+ * serve both ends of the range: four decimals render a real $0.00002838 as
+ * "$0.0000", which reads as free — the same ambiguity the adapter's zero-guard
+ * exists to prevent. Sub-cent values therefore keep two significant digits and
+ * larger ones settle at cents. Exact zero stays a bare "$0", because it means
+ * genuinely unpriced-and-zero rather than merely small.
+ * @param cost - non-negative spend in USD.
+ * @returns display string, or an em dash for a non-finite value.
+ */
+export function formatCostUSD(cost: number): string {
+  if (!Number.isFinite(cost)) return '—'
+  if (cost === 0) return '$0'
+  if (cost < 0.01) {
+    const decimals = Math.min(8, Math.max(4, 2 - Math.floor(Math.log10(cost)) - 1))
+    return `$${cost.toFixed(decimals)}`
+  }
+  return `$${cost.toFixed(2)}`
+}

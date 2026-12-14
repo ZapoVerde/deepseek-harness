@@ -296,6 +296,27 @@ function defaultToolRequestWidth(splitWidth: number): number {
   )
 }
 
+/**
+ * Render a USD cost.
+ *
+ * A single step on a flash-tier model costs a fraction of a cent — the sampled
+ * OpenCode Go call in the tracker came to $0.00002838. Fixed decimal places
+ * cannot serve both ends of that range: four decimals are too coarse for a
+ * sub-cent call (it rounds to "$0.0000", which reads as free) and two are far
+ * too coarse for the total. So sub-cent values keep two significant digits and
+ * everything larger settles at cents. Exact zero stays a bare "$0", because it
+ * genuinely means unpriced-and-zero rather than merely small.
+ */
+function formatCostUSD(cost: number): string {
+  if (!Number.isFinite(cost)) return '—'
+  if (cost === 0) return '$0'
+  if (cost < 0.01) {
+    const decimals = Math.min(8, Math.max(4, 2 - Math.floor(Math.log10(cost)) - 1))
+    return `$${cost.toFixed(decimals)}`
+  }
+  return `$${cost.toFixed(2)}`
+}
+
 function formatDurationMs(milliseconds: number, t: TrajectoryTranslate): string {
   if (milliseconds < 1_000) return t('unit.milliseconds', { value: Math.round(milliseconds) })
   return t('unit.seconds', {
@@ -496,6 +517,14 @@ export interface TrajectoryUsage {
   cacheWrite?: number
   output?: number
   reasoning?: number
+  /**
+   * Provider cost in USD, summed over the priced requests only.
+   *
+   * Absent means no request in the range carried a published rate — a different
+   * statement from a zero total. A partly priced range reports the part it
+   * could price; the panel says so rather than presenting the sum as complete.
+   */
+  costUSD?: number
 }
 
 function flattenRecords(turns: readonly TrajectoryTurnModel[]): TableRecord[] {
@@ -845,6 +874,12 @@ function UsageRows({ usage, t }: { usage: TrajectoryUsage | undefined; t: Trajec
           <dd>{t('unit.tokens', { value: otherOutput })}</dd>
         </div>
       )}
+      {usage.costUSD !== undefined && (
+        <div>
+          <dt>{t('usage.cost')}</dt>
+          <dd>{formatCostUSD(usage.costUSD)}</dd>
+        </div>
+      )}
     </dl>
   )
 }
@@ -852,14 +887,25 @@ function UsageRows({ usage, t }: { usage: TrajectoryUsage | undefined; t: Trajec
 function RequestUsagePanel({
   usage,
   cumulative,
+  provider,
+  model,
   t,
 }: {
   usage: TrajectoryUsage | undefined
   cumulative: TrajectoryUsage | undefined
+  /** Route that produced these counts; shown beside the cost it explains. */
+  provider?: string
+  model?: string
   t: TrajectoryTranslate
 }) {
+  const route = [provider, model].filter((part): part is string => part !== undefined && part.length > 0)
   return (
     <div className={css.usagePanel}>
+      {route.length > 0 && (
+        <p className={css.usageRoute}>
+          <span>{t('usage.provider')}</span> {route.join(' / ')}
+        </p>
+      )}
       <section className={css.usageGroup}>
         <h4 className={css.usageHeading}>{t('usage.thisRequest')}</h4>
         <UsageRows usage={usage} t={t} />
@@ -3559,6 +3605,8 @@ export function TrajectoryTable({
               <RequestUsagePanel
                 usage={selectedRequestUsage}
                 cumulative={selectedRequestCumulativeUsage}
+                {...selectedRequestInfo.provider === undefined ? {} : { provider: selectedRequestInfo.provider }}
+                {...selectedRequestInfo.model === undefined ? {} : { model: selectedRequestInfo.model }}
                 t={t}
               />
             )}

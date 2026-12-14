@@ -16,14 +16,22 @@ Remotes:
 
 ## Integration
 
-Current integration branch: _none yet_. The cost-tracking patches live together
-on `feat/cost-tracking` (they are only meaningful together); the mobile-Enter
-patch is independent of them and lives on `fix/mobile-enter-newline`. Both are
-based on the same upstream tag, so either can be cherry-picked onto an
-integration branch in any order.
+Current integration branch: `integration/0.3.0-rc.2`, based on
+`dsh-v0.3.0-rc.2` (`3c8592f541`). It merges both patch branches:
 
-Current upstream base: `dsh-v0.2.2-rc.5` (`9c2670d3bc`), matching the image the
-`dsh` stack runs (`dsh-agent:0.2.2-rc.5`).
+- `feat/cost-tracking` — the three cost-tracking parts below, which are only
+  meaningful together.
+- `fix/mobile-enter-newline` — independent of them.
+
+The source branches still carry their original `dsh-v0.2.2-rc.5` history; only
+the integration branch is rebased onto the new tag. Merging both branches onto
+`dsh-v0.3.0-rc.2` was conflict-free for every code file. The one textual
+conflict was this ledger, because each branch had added its own copy; the
+resolution keeps the cost entries and appends the mobile-Enter entry below.
+
+Current upstream base: `dsh-v0.3.0-rc.2` (`3c8592f541`). The `dsh` stack image
+is still `dsh-agent:0.2.2-rc.5-patched` until the Dockerfile and compiled-tree
+patch scripts are bumped and rebuilt.
 
 ---
 

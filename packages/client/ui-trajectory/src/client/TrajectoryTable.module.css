@@ -1141,6 +1141,19 @@
   padding: 4px 0 10px;
 }
 
+.usageRoute {
+  margin: 0;
+  padding: 4px 14px 2px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-strong-13);
+  user-select: none;
+}
+
+.usageRoute span {
+  color: var(--dsw-alias-label-tertiary);
+  margin-right: 6px;
+}
+
 .usageGroup + .usageGroup {
   margin-top: 8px;
 }
